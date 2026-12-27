@@ -61,7 +61,7 @@ test('version 4 adds notification rows without rewriting routine config', async 
   const fresh = open();
   await migrate(fresh as never);
   const version = await fresh.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  assert.equal(version?.user_version, 4);
+  assert.equal(version?.user_version, 5);
   const table = await fresh.getFirstAsync<{ name: string }>(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'routine_notification'",
   );
@@ -79,7 +79,7 @@ test('version 4 adds notification rows without rewriting routine config', async 
   await fresh.runAsync('UPDATE routine_config SET initialized = 1, enabled = 1 WHERE id = 1');
   await migrate(fresh as never);
   const upgraded = await fresh.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  assert.equal(upgraded?.user_version, 4);
+  assert.equal(upgraded?.user_version, 5);
   const kept = await getRoutineConfig(fresh as never);
   assert.equal(kept.enabled, true);
   assert.equal(kept.initialized, true);

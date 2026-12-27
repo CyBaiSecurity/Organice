@@ -3,6 +3,7 @@ export { MIGRATION_SQL, migrate } from './migrate.ts';
 export {
   createList,
   deleteList,
+  deleteListKeepingTasks,
   getLists,
   renameList,
   reorderLists,
@@ -10,12 +11,15 @@ export {
 } from './lists.ts';
 export {
   completeTask,
+  countOpenByList,
   createTask,
   deleteTask,
   getTask,
+  listDoneSince,
   listTasks,
   openTasksWithDue,
   reopenTask,
+  undoRound,
   updateTask,
 } from './tasks.ts';
 export {
@@ -41,6 +45,7 @@ export {
   getIdea,
   importReviews,
   listIdeas,
+  markIdeaUsed,
   updateIdea,
 } from './ideas.ts';
 export {
@@ -58,6 +63,9 @@ export {
   deleteSessionsStartedBefore,
   finishSession,
   insertSession,
+  lastClosedSession,
+  pauseSession,
+  resumeSession,
   runningSession,
   sessionsEndedSince,
   startSession,
@@ -66,13 +74,16 @@ export {
 export { getCachedEvents, replaceCache } from './calendar.ts';
 export { getSettings, updateSettings } from './settings.ts';
 export {
+  addBlockToDay,
   addRoutineBlock,
+  changeBlockOnDay,
   clearRoutineOverrides,
   deleteRoutineBlock,
   getRoutineConfig,
   getRoutineDay,
   getRoutineReview,
   listRoutineBlocks,
+  openRoutine,
   previewRoutineTemplate,
   saveRoutineReview,
   selectRoutineTask,

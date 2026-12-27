@@ -1,7 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { dueFor } from '../domain/day.ts';
 import { newId } from '../domain/id.ts';
-import { nowIso } from '../domain/time.ts';
+import { addLocalDays, isoWeekday, localDateKey, nowIso, startOfLocalDay } from '../domain/time.ts';
 
 // The inbox row and the settings row are inserted in seed() with bound parameters.
 // This string has no user text, so execAsync can run it.
@@ -208,6 +209,9 @@ CREATE TABLE IF NOT EXISTS routine_review (
 );
 `;
 
+/** The number the last step below writes. */
+export const DATABASE_VERSION = 5;
+
 export async function migrate(db: SQLiteDatabase): Promise<void> {
   const version = await userVersion(db);
   if (version < 1) {
@@ -224,6 +228,7 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
   if (version < 2) await migrateToV2(db);
   if (version < 3) await migrateToV3(db);
   if (version < 4) await migrateToV4(db);
+  if (version < 5) await migrateToV5(db);
 }
 
 async function migrateToV2(db: SQLiteDatabase): Promise<void> {
@@ -277,6 +282,69 @@ async function migrateToV4(db: SQLiteDatabase): Promise<void> {
   });
 }
 
+// Version 5 lets a focus session pause, remembers whether the phone calendar is shown, and
+// turns each habit into a task that repeats. The habits and their history stay in the database.
+async function migrateToV5(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await addColumn(db, 'focus_session', 'paused_at', 'TEXT');
+    await addColumn(db, 'focus_session', 'paused_seconds', 'INTEGER NOT NULL DEFAULT 0');
+    if (await addColumn(db, 'settings', 'show_phone_calendar', 'INTEGER NOT NULL DEFAULT 0')) {
+      // Someone whose events were on screen before keeps seeing them.
+      await db.execAsync('UPDATE settings SET show_phone_calendar = 1 WHERE EXISTS (SELECT 1 FROM calendar_cache)');
+    }
+    await habitsToTasks(db);
+    await db.execAsync('PRAGMA user_version = 5');
+  });
+}
+
+async function addColumn(db: SQLiteDatabase, table: string, name: string, type: string): Promise<boolean> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
+  if (columns.length === 0 || columns.some((column) => column.name === name)) return false;
+  await db.execAsync(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  return true;
+}
+
+async function habitsToTasks(db: SQLiteDatabase): Promise<void> {
+  const tables = await db.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('habit', 'task', 'list')");
+  if (tables.length < 3) return;
+  const inbox = await db.getFirstAsync<{ id: string }>('SELECT id FROM list WHERE is_inbox = 1');
+  if (!inbox) return;
+  const habits = await db.getAllAsync<{
+    id: string; name: string; kind: string; goal: number | null; unit: string | null; weekdays: string; reminder_minute: number | null; checked: number;
+  }>(
+    `SELECT habit.*, EXISTS (
+       SELECT 1 FROM habit_checkin WHERE habit_id = habit.id AND local_date = ? AND value > 0
+     ) AS checked FROM habit WHERE archived = 0 ORDER BY created_at ASC, id ASC`,
+    localDateKey(new Date()),
+  );
+  for (const habit of habits) {
+    const days = [...new Set(habit.weekdays.split(',').map(Number).filter((day) => day >= 1 && day <= 7))].sort();
+    const daily = days.length === 0 || days.length === 7;
+    let day = addLocalDays(startOfLocalDay(new Date()), habit.checked ? 1 : 0);
+    while (!daily && !days.includes(isoWeekday(day))) day = addLocalDays(day, 1);
+    const due = dueFor(localDateKey(day), habit.reminder_minute);
+    const amount = habit.kind === 'count' && habit.goal ? ` (${[habit.goal, habit.unit].filter(Boolean).join(' ')})` : '';
+    const now = nowIso();
+    // Written out here on purpose: a later version may change insertTask, and this step must not change.
+    await db.runAsync(
+      `INSERT INTO task (
+         id, list_id, title, notes, next_action, status, priority, all_day, due_at, repeat_kind, repeat_days, sort, created_at, updated_at
+       ) VALUES (?, ?, ?, '', '', 'open', 0, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), -1) + 1 FROM task WHERE list_id = ?), ?, ?)`,
+      newId(),
+      inbox.id,
+      `${habit.name}${amount}`,
+      due.all_day,
+      due.due_at,
+      daily ? 'daily' : 'weekly',
+      daily ? null : days.join(','),
+      inbox.id,
+      now,
+      now,
+    );
+    await db.runAsync('UPDATE habit SET archived = 1 WHERE id = ?', habit.id);
+  }
+}
+
 async function userVersion(db: SQLiteDatabase): Promise<number> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   return Number(row?.user_version ?? 0);
@@ -310,7 +378,7 @@ async function seed(db: SQLiteDatabase): Promise<void> {
     480,
     1320,
     id,
-    15,
+    0,
     null,
     25,
     5,

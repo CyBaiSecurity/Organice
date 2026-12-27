@@ -3,6 +3,8 @@
 ## In flight
 ## Queued
 ## Done
+- [x] organice-2.0.0 - New simple design, exact reminders, backup and restore, one APK for all Android phones (done 2026-12-28)
+  New Android ID `com.cybaisecurity.organice` and a new signing key, because the 1.x key is missing. It installs beside 1.x.
 - [x] organice-routine-hierarchy - Clarify Routine hierarchy while preserving the original navigation (done 2026-11-09)
   Original navigation retained. Code8 prerelease v1.1.0-rc.2 published from 7cbd6f5. v1.0.3 remains latest stable.
 - [x] organice-routine - Implement the approved daily routine guide with Grok workers (done 2026-11-09)

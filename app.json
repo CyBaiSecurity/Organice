@@ -2,7 +2,7 @@
   "expo": {
     "name": "Organice",
     "slug": "organice",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "organice",
@@ -13,8 +13,8 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.organice.app",
-      "versionCode": 8,
+      "package": "com.cybaisecurity.organice",
+      "versionCode": 9,
       "adaptiveIcon": {
         "backgroundColor": "#EDEDED",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -23,7 +23,8 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "SCHEDULE_EXACT_ALARM"
+        "SCHEDULE_EXACT_ALARM",
+        "USE_EXACT_ALARM"
       ]
     },
     "web": {
@@ -40,6 +41,13 @@
           "imageWidth": 76
         }
       ],
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false,
+          "style": "dark"
+        }
+      ],
       "expo-sqlite",
       [
         "expo-calendar",
@@ -47,7 +55,13 @@
           "calendarPermission": "Organice reads and writes the phone calendar so tasks can sit next to Google events."
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#1D1C1A"
+        }
+      ],
       [
         "expo-audio",
         {

@@ -29,14 +29,17 @@ Run `npm test` and `npm run typecheck` before declaring any task done. `npx expo
 - Tabs come from `expo-router/js-tabs`. The `Tabs` export on `expo-router` is deprecated in SDK 57. Do not use `expo-router/unstable-native-tabs`.
 - Domain modules and `src/db` import each other with a `.ts` extension so `node --experimental-strip-types --test` can resolve them. `allowImportingTsExtensions` is set because typecheck is `noEmit`. Do not add `"type": "module"` to `package.json`.
 - `execAsync` is for migrations only. User text is always a bound parameter. Full-text search must go through `ftsQuery`, which quotes each token.
+- After writing a task anywhere, call `changed()` from `useDay()`. It reads the data again and matches the reminders to it.
+- When the database changes, raise `DATABASE_VERSION` in `src/db/migrate.ts`. Restoring an older backup runs the same migration.
 - On SDK 57 the legacy calendar `*Async` methods and the legacy file-system `copyAsync` throw. Use the current calendar methods and `File.copy`.
 - `expo-calendar` is not in Expo Go. A development build is required. Do not claim a phone check that was not run.
+- Do not read the clock (`Date.now()`, `new Date()`) while drawing. The React Compiler keeps the first value, so a countdown stands still. Keep the time in state.
 - Hermes has no `globalThis.crypto`. `newId` must not call `crypto.randomUUID()` unless that function exists.
 
 ## Navigation & Routing
 
-- Preserve the original navigation design. The user explicitly said: "DONT EVER CHANGE THE NAV DESIGN."
-- Keep the floating pill, raised selected icon, label styling/placement, spacing and existing destinations from `debac675`. The Routine destination stays. Do not redesign the dock while updating screen content.
+- The dock in `src/components/bar.tsx` has three places (Today, Calendar, More) and one action (Add). The owner approved this in December 2026 and lifted the earlier rule against changing the navigation. New features go under More, not in the dock.
+- Keep it simple for people who are not technical: one main button per screen, short plain words, black and white only. Look tokens are in `src/theme/look.ts`; building blocks are in `src/components/stone.tsx`.
 - Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md

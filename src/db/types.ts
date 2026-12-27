@@ -143,6 +143,8 @@ export type FocusRow = {
   status: 'running' | 'completed' | 'abandoned';
   started_at: string;
   ended_at: string | null;
+  paused_at: string | null;
+  paused_seconds: number;
   endedAt: string | null;
   actualSeconds: number | null;
   startedAt: string;
@@ -186,6 +188,7 @@ export type SettingsRow = {
   white_noise: string;
   focus_cycle_count: number;
   reminders_inexact: number;
+  show_phone_calendar: number;
   schema_note: string | null;
 };
 
@@ -296,5 +299,6 @@ export type SettingsPatch = Partial<{
   white_noise: string;
   focus_cycle_count: number;
   reminders_inexact: number;
+  show_phone_calendar: number;
   schema_note: string | null;
 }>;

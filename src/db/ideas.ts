@@ -77,6 +77,17 @@ export async function deleteIdea(db: SQLiteDatabase, id: string): Promise<void> 
   if (result.changes === 0) throw new Error('Idea not found.');
 }
 
+/** Records that an idea became a task. It leaves the list of ideas and is not deleted. */
+export async function markIdeaUsed(db: SQLiteDatabase, id: string, taskId: string): Promise<void> {
+  const result = await db.runAsync(
+    `UPDATE idea SET status = 'compiled', task_id = ?, updated_at = ? WHERE id = ?`,
+    taskId,
+    nowIso(),
+    id,
+  );
+  if (result.changes === 0) throw new Error('Idea not found.');
+}
+
 export async function compileIdeas(db: SQLiteDatabase, ideaIds: string[], listId: string): Promise<void> {
   const list = await db.getFirstAsync<{ id: string }>('SELECT id FROM list WHERE id = ?', listId);
   if (!list) throw new Error('List not found.');

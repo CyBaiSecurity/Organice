@@ -62,6 +62,19 @@ export async function deleteList(db: SQLiteDatabase, id: string): Promise<void> 
   await db.runAsync('DELETE FROM list WHERE id = ?', id);
 }
 
+/** Deletes a list and keeps its tasks. They are then without a list. */
+export async function deleteListKeepingTasks(db: SQLiteDatabase, id: string): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const list = await requireList(db, id);
+    if (list.is_inbox === 1) throw new Error('Inbox cannot be deleted.');
+    const inbox = await db.getFirstAsync<{ id: string }>('SELECT id FROM list WHERE is_inbox = 1');
+    if (!inbox) throw new Error('List not found.');
+    await db.runAsync('UPDATE task SET list_id = ?, section_id = NULL, updated_at = ? WHERE list_id = ?', inbox.id, nowIso(), id);
+    await db.runAsync('UPDATE settings SET default_list_id = ? WHERE default_list_id = ?', inbox.id, id);
+    await db.runAsync('DELETE FROM list WHERE id = ?', id);
+  });
+}
+
 export async function reorderLists(db: SQLiteDatabase, ids: string[]): Promise<void> {
   const now = nowIso();
   await db.withTransactionAsync(async () => {

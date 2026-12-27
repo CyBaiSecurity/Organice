@@ -1,129 +1,97 @@
-import { useCallback, useState } from 'react';
-import { Alert, StyleSheet, Text, useColorScheme, View } from 'react-native';
-
-import { router, useFocusEffect } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 
-import { Button, InkFooter, InkHeader, Muted, PageScroll, RowButton, Sheet, Star } from '@/components/ui';
-import { compileIdeas, exportIdeas, getLists, importReviews, listIdeas } from '@/db';
-import { buildIdeasFile } from '@/domain/ideasFile';
-import { nowIso } from '@/domain/time';
+import { Page } from '@/components/page';
+import { QuickAdd } from '@/components/quickAdd';
+import { Sheet } from '@/components/sheet';
+import { Body, Field, MainButton, QuietButton, Row } from '@/components/stone';
+import { createIdea, deleteIdea, getIdea, listIdeas, updateIdea, type IdeaDetail, type IdeaRow } from '@/db';
+import { report, useDay } from '@/state/day';
 import { useOrganice } from '@/state/organice';
-import { PAPER } from '@/theme/palette';
-import { pickTextFile, shareTextFile } from '@/services/shareFile';
-
-type IdeaRow = { id: string; title: string; status: string; task_id: string | null };
+import { useTaskSheets } from '@/state/sheets';
 
 export default function IdeasScreen() {
   const db = useSQLiteContext();
-  const scheme = useColorScheme();
-  const { settings, refresh, tick } = useOrganice();
-  const mode = settings.appearance === 'dark' ? 'dark' : settings.appearance === 'light' ? 'light' : scheme === 'dark' ? 'dark' : 'light';
-  const paper = PAPER[mode];
-  const [ideas, setIdeas] = useState<IdeaRow[]>([]);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [lists, setLists] = useState<{ id: string; name: string }[]>([]);
+  const { tick, refresh } = useOrganice();
+  const { open } = useDay();
+  const [ideas, setIdeas] = useState<IdeaRow[] | null>(null);
+  const [chosen, setChosen] = useState<IdeaDetail | null>(null);
 
-  const load = useCallback(async () => {
-    setIdeas((await listIdeas(db)) as IdeaRow[]);
-    setLists((await getLists(db)) as { id: string; name: string }[]);
-  }, [db]);
-
-  useFocusEffect(useCallback(() => { load().catch(() => undefined); }, [load, tick]));
-
-  async function compile(listId: string) {
-    const again = picked.filter((id) => ideas.find((idea) => idea.id === id)?.task_id);
-    const run = async () => {
-      await compileIdeas(db, picked, listId);
-      setPicked([]);
-      refresh();
-    };
-    if (again.length > 0) {
-      Alert.alert('Compile again', 'A task already exists for at least one selected idea. Compiling creates another task and leaves the first one.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Create another', onPress: () => run().catch((error) => Alert.alert('Compile', error instanceof Error ? error.message : 'Could not compile.')) },
-      ]);
-      return;
-    }
-    await run();
-  }
-
-  async function share(ids: string[] | null) {
-    const rows = await exportIdeas(db, ids);
-    const file = buildIdeasFile(rows as never, nowIso());
-    await shareTextFile(ids ? 'idea.json' : 'ideas.json', JSON.stringify(file, null, 2), 'application/json');
-  }
-
-  async function importFile() {
-    const text = await pickTextFile();
-    if (!text) return;
-    const result = await importReviews(db, text);
-    if ('error' in result) {
-      Alert.alert('Import', result.error);
-      return;
-    }
-    Alert.alert('Import', `Updated ${result.updated}. Skipped ${result.skipped}.`);
-    refresh();
-  }
+  // `open` changes when an idea becomes a task, and then it leaves this list.
+  useEffect(() => {
+    listIdeas(db).then((rows) => setIdeas(rows.filter((idea) => idea.status !== 'compiled'))).catch(report);
+  }, [db, tick, open]);
 
   return (
-    <View style={styles.screen}>
-      <InkFooter color={paper.text} back />
-      <InkHeader color={paper.text} />
-      <PageScroll center>
-      <Sheet paper={paper}>
-      <Button label="Add idea" color={paper.text} textColor={paper.bg} onPress={() => router.push('/idea/new')} />
-      {ideas.length === 0 ? <Muted color={paper.muted}>No ideas yet.</Muted> : null}
-      {ideas.map((idea) => (
-        <RowButton
-          key={idea.id}
-          paper={paper}
-          label={`${picked.includes(idea.id) ? '● ' : ''}${idea.title}`}
-          detail={ideaState(idea.status)}
-          onPress={() => {
-            if (picked.length > 0) {
-              setPicked((current) => (current.includes(idea.id) ? current.filter((item) => item !== idea.id) : [...current, idea.id]));
-              return;
-            }
-            router.push(`/idea/${idea.id}`);
-          }}
-        />
-      ))}
-      <View style={styles.kicker}>
-        <Star color={paper.text} />
-        <Text style={[styles.heading, { color: paper.text }]}>Review file</Text>
+    <Page title="Ideas" onBack={() => router.navigate('/more')}>
+      <QuickAdd placeholder="Write an idea" onAdd={async (title) => { await createIdea(db, { title }); refresh(); }} />
+      {ideas?.length === 0 ? <Body muted style={{ paddingVertical: 12 }}>Nothing here yet.</Body> : null}
+      <View>
+        {ideas?.map((idea, at) => (
+          <Row
+            key={idea.id}
+            label={idea.title}
+            detail={idea.status === 'reviewed' ? 'Comment' : null}
+            last={at === ideas.length - 1}
+            onPress={() => { getIdea(db, idea.id).then(setChosen).catch(report); }}
+          />
+        ))}
       </View>
-      <Muted color={paper.muted}>Import replaces the review text only.</Muted>
-      <View style={styles.row}>
-        <Button label={picked.length ? 'Clear selection' : 'Select all'} color={paper.text} textColor={paper.text} outline onPress={() => setPicked(picked.length ? [] : ideas.map((idea) => idea.id))} />
-        <Button label="Export all" color={paper.text} textColor={paper.text} outline onPress={() => share(null).catch((error) => Alert.alert('Export', error instanceof Error ? error.message : 'Could not export.'))} />
-        <Button label="Import review" color={paper.text} textColor={paper.text} outline onPress={() => importFile().catch((error) => Alert.alert('Import', error instanceof Error ? error.message : 'Could not import.'))} />
-      </View>
-      {picked.length > 0 ? (
-        <View style={styles.block}>
-          <Text style={{ color: paper.text }}>Compile into</Text>
-          {lists.map((list) => (
-            <Button key={list.id} label={list.name} color={paper.text} textColor={paper.bg} onPress={() => compile(list.id).catch((error) => Alert.alert('Compile', error instanceof Error ? error.message : 'Could not compile.'))} />
-          ))}
-          <Button label="Export selected" color={paper.text} textColor={paper.text} outline onPress={() => share(picked).catch((error) => Alert.alert('Export', error instanceof Error ? error.message : 'Could not export.'))} />
-        </View>
-      ) : null}
-      </Sheet>
-      </PageScroll>
-    </View>
+      {chosen ? <IdeaSheet key={chosen.id} idea={chosen} onClose={() => setChosen(null)} /> : null}
+    </Page>
   );
 }
 
-function ideaState(status: string): string {
-  if (status === 'compiled') return 'Compiled into a task';
-  if (status === 'reviewed') return 'Reviewed';
-  return 'Not compiled';
-}
+function IdeaSheet({ idea, onClose }: { idea: IdeaDetail; onClose: () => void }) {
+  const db = useSQLiteContext();
+  const { refresh } = useOrganice();
+  const { add } = useTaskSheets();
+  const [title, setTitle] = useState(idea.title);
+  const [body, setBody] = useState(idea.body);
+  const [sure, setSure] = useState(false);
 
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  kicker: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  heading: { fontSize: 16, fontFamily: 'Georgia' },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  block: { gap: 8 },
-});
+  // Leaving the sheet keeps what was written. There is no separate Save to forget.
+  async function keep(words: string) {
+    if (words.trim() && (words.trim() !== idea.title || body !== idea.body)) {
+      await updateIdea(db, idea.id, { title: words, body });
+      refresh();
+    }
+  }
+  const close = (words = title) => {
+    onClose();
+    keep(words).catch(report);
+  };
+
+  return (
+    <Sheet title="Idea" onClose={() => close()}>
+      <Field value={title} onChangeText={setTitle} accessibilityLabel="Idea" placeholder="Write an idea" maxLength={300} returnKeyType="done" onSubmitEditing={(event) => close(event.nativeEvent.text)} />
+      {idea.body ? <Field multiline value={body} onChangeText={setBody} accessibilityLabel="Notes" placeholder="Notes" /> : null}
+      {idea.review_text ? (
+        <View style={{ gap: 4 }}>
+          <Body size={14} muted>Comment</Body>
+          <Body>{idea.review_text}</Body>
+        </View>
+      ) : null}
+      <MainButton
+        wide
+        label="Make it a task"
+        disabled={!title.trim()}
+        onPress={() => {
+          close();
+          add({ text: title.trim(), notes: body, ideaId: idea.id });
+        }}
+      />
+      <QuietButton
+        icon="trash"
+        label={sure ? 'Tap again to delete' : 'Delete'}
+        onPress={() => {
+          if (!sure) { setSure(true); return; }
+          onClose();
+          deleteIdea(db, idea.id).then(refresh).catch(report);
+        }}
+      />
+    </Sheet>
+  );
+}

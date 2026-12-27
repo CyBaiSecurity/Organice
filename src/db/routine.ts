@@ -11,6 +11,7 @@ import {
   addDateDays,
   previewRoutineTemplate,
   requireDateKey,
+  ROUTINE_PATTERNS,
   ROUTINE_TEMPLATE,
   toRoutineBlockView,
   weekEndingSunday,
@@ -168,6 +169,64 @@ export async function setupRoutine(db: SQLiteDatabase, input: SetupRoutineInput 
     workoutHabitId: config.workoutHabitId,
     createdWorkout,
   };
+}
+
+/** Turns the routine on without the built-in week, for someone who writes their own. */
+export async function openRoutine(db: SQLiteDatabase): Promise<void> {
+  await db.runAsync('UPDATE routine_config SET initialized = 1, enabled = 1, updated_at = ? WHERE id = 1 AND initialized = 0', nowIso());
+}
+
+/**
+ * Changes one block on one weekday. A block can be shared by several days, so the other
+ * days keep the old one and this day gets its own copy. Null deletes it from this day.
+ */
+export async function changeBlockOnDay(
+  db: SQLiteDatabase,
+  id: string,
+  isoWeekday: number,
+  next: { title: string; startMinute: number | null } | null,
+): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const row = await requireBlock(db, requireId(id));
+    const block = toRoutineBlockView(row);
+    if (!block.weekdays.includes(isoWeekday)) throw new Error('Block not found.');
+    const others = block.weekdays.filter((day) => day !== isoWeekday);
+    if (next && next.title.trim() === block.title && next.startMinute === block.startMinute) return;
+    let endMinute: number | null = null;
+    if (next?.startMinute != null && block.startMinute != null && block.endMinute != null) {
+      const end = next.startMinute + block.endMinute - block.startMinute;
+      endMinute = end <= 1439 ? end : null;
+    }
+    if (next && others.length === 0) {
+      await updateRoutineBlock(db, id, { title: next.title, startMinute: next.startMinute, endMinute });
+      return;
+    }
+    if (next) {
+      await addRoutineBlock(db, {
+        pattern: patternFor(isoWeekday),
+        weekdays: [isoWeekday],
+        title: next.title,
+        instructions: block.instructions,
+        startMinute: next.startMinute,
+        endMinute,
+        role: block.role,
+        enabled: block.enabled,
+        remind: block.remind,
+        sort: block.sort,
+      });
+    }
+    if (others.length === 0) await deleteRoutineBlock(db, id);
+    else await updateRoutineBlock(db, id, { weekdays: others });
+  });
+}
+
+function patternFor(isoWeekday: number): RoutineBlockRow['pattern'] {
+  return ROUTINE_PATTERNS.find((pattern) => pattern.weekdays.includes(isoWeekday))?.id ?? 'mon_wed';
+}
+
+/** Adds a block to one weekday. */
+export async function addBlockToDay(db: SQLiteDatabase, isoWeekday: number, title: string, startMinute: number): Promise<void> {
+  await addRoutineBlock(db, { pattern: patternFor(isoWeekday), weekdays: [isoWeekday], title, startMinute, role: 'fixed' });
 }
 
 export async function listRoutineBlocks(db: SQLiteDatabase): Promise<RoutineBlockRow[]> {

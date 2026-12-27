@@ -18,6 +18,7 @@ const PATCH_KEYS = [
   'white_noise',
   'focus_cycle_count',
   'reminders_inexact',
+  'show_phone_calendar',
   'schema_note',
 ] as const;
 

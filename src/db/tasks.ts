@@ -1,5 +1,6 @@
 import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
 
+import { dueAfterUndo, endOfLocalDay, type DoneRound } from '../domain/day.ts';
 import { LIMITS, cleanText, requireText } from '../domain/limits.ts';
 import { newId } from '../domain/id.ts';
 import { nextDue, type RepeatKind } from '../domain/repeat.ts';
@@ -283,7 +284,8 @@ export async function completeTask(db: SQLiteDatabase, id: string, completedAtIs
       const dueAt = nextDue({
         dueAt: task.due_at,
         allDay: task.all_day === 1,
-        completedAt: completedAtIso,
+        // Finishing it covers the whole day, so the next round is never later the same day.
+        completedAt: kind === 'after_complete' ? completedAtIso : endOfLocalDay(new Date(completedAtIso)).toISOString(),
         kind,
         weekdays: weekdayList(task.repeat_days),
         monthDay: task.repeat_month_day,
@@ -330,6 +332,62 @@ export async function reopenTask(db: SQLiteDatabase, id: string): Promise<TaskRo
   const row = await getTask(db, id);
   if (!row) throw new Error('Task not found.');
   return row;
+}
+
+/** Finished tasks that had a day, from a moment on. A task finished early is found by its own day. */
+export async function listDoneSince(db: SQLiteDatabase, sinceIso: string): Promise<{ tasks: TaskRow[]; rounds: DoneRound[] }> {
+  const [tasks, rounds] = await Promise.all([
+    db.getAllAsync<TaskRow>(
+      `SELECT * FROM task WHERE status = 'completed' AND due_at IS NOT NULL AND (completed_at >= ? OR due_at >= ?)
+       ORDER BY completed_at DESC LIMIT 1000`,
+      sinceIso,
+      sinceIso,
+    ),
+    db.getAllAsync<DoneRound>(
+      `SELECT completion.id, completion.task_id, completion.occurrence_due_at, completion.completed_at, task.title
+       FROM completion JOIN task ON task.id = completion.task_id
+       WHERE completion.completed_at >= ? OR completion.occurrence_due_at >= ?
+       ORDER BY completion.completed_at DESC LIMIT 2000`,
+      sinceIso,
+      sinceIso,
+    ),
+  ]);
+  return { tasks, rounds };
+}
+
+/** Takes back one finished round of a repeating task, and any later ones, so it is open again. */
+export async function undoRound(db: SQLiteDatabase, roundId: string): Promise<TaskRow> {
+  let updated: TaskRow | null = null;
+  await db.withTransactionAsync(async () => {
+    const round = await db.getFirstAsync<{ task_id: string; occurrence_due_at: string; completed_at: string }>(
+      'SELECT task_id, occurrence_due_at, completed_at FROM completion WHERE id = ?',
+      roundId,
+    );
+    const task = round ? await getTask(db, round.task_id) : null;
+    if (!round || !task) throw new Error('Task not found.');
+    const due = dueAfterUndo(task, round.occurrence_due_at);
+    const allDay = task.all_day === 1;
+    const shift = task.due_at ? readDue(due, allDay).getTime() - readDue(task.due_at, allDay).getTime() : 0;
+    const start = task.start_at ? new Date(new Date(task.start_at).getTime() + shift).toISOString() : null;
+    await db.runAsync(
+      `UPDATE task SET status = 'open', completed_at = NULL, due_at = ?, start_at = ?, updated_at = ? WHERE id = ?`,
+      due,
+      start,
+      nowIso(),
+      task.id,
+    );
+    await db.runAsync('DELETE FROM completion WHERE task_id = ? AND completed_at >= ?', task.id, round.completed_at);
+    updated = await getTask(db, task.id);
+  });
+  if (!updated) throw new Error('Task not found.');
+  return updated;
+}
+
+export async function countOpenByList(db: SQLiteDatabase): Promise<Record<string, number>> {
+  const rows = await db.getAllAsync<{ list_id: string; n: number }>(
+    `SELECT list_id, COUNT(*) AS n FROM task WHERE status = 'open' GROUP BY list_id`,
+  );
+  return Object.fromEntries(rows.map((row) => [row.list_id, Number(row.n)]));
 }
 
 async function trimCompletions(db: SQLiteDatabase): Promise<void> {

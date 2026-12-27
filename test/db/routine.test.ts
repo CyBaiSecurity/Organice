@@ -195,11 +195,12 @@ test('version 1 rows survive and a fresh migrate can run twice', async () => {
   assert.equal(settings?.accent, 'pine');
   assert.equal(settings?.schema_note, 'keep-me');
   const version = await upgraded.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  assert.equal(version?.user_version, 4);
+  assert.equal(version?.user_version, 5);
   await migrate(upgraded as never);
   const tasks = await upgraded.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM task');
   const configs = await upgraded.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM routine_config');
-  assert.equal(tasks?.n, 1);
+  // The old task, and one repeating task made from the habit. A second run adds nothing.
+  assert.equal(tasks?.n, 2);
   assert.equal(configs?.n, 1);
 
   const fresh = await ready();
@@ -207,7 +208,7 @@ test('version 1 rows survive and a fresh migrate can run twice', async () => {
   const lists = await getLists(fresh as never);
   assert.equal(lists.length, 1);
   const freshVersion = await fresh.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  assert.equal(freshVersion?.user_version, 4);
+  assert.equal(freshVersion?.user_version, 5);
   const column = await fresh.getFirstAsync<{ name: string }>(
     "SELECT name FROM pragma_table_info('task') WHERE name = 'next_action'",
   );
@@ -271,7 +272,7 @@ test('version 1 rows survive and a fresh migrate can run twice', async () => {
   await legacy.execAsync('PRAGMA user_version = 2');
   await migrate(legacy as never);
   const legacyVersion = await legacy.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  assert.equal(legacyVersion?.user_version, 4);
+  assert.equal(legacyVersion?.user_version, 5);
   const legacyConfig = await getRoutineConfig(legacy as never);
   assert.equal(legacyConfig.enabled, true);
   assert.equal(legacyConfig.initialized, false);

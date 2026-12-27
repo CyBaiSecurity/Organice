@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { Platform } from 'react-native';
 import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 
@@ -43,8 +43,10 @@ export async function enableFocusPlayback(): Promise<void> {
 export function useFocusLoop(
   sound: FocusSound,
   active: boolean,
+  /** Called about once a second while the sound plays. Returns true when the time is over. */
+  onBeat: () => boolean,
 ): { stoppedByDevice: boolean } {
-  const player = useAudioPlayer(null);
+  const player = useAudioPlayer(null, { updateInterval: 1000 });
   const loadedSound = useRef<LoopSound | null>(null);
 
   useEffect(() => {
@@ -100,6 +102,19 @@ export function useFocusLoop(
         quiet(() => player.setActiveForLockScreen(false));
       }
     };
+  }, [active, player, sound]);
+
+  // Android stops JavaScript timers while the app is in the background. The player still reports,
+  // so it is the player that notices the end there. It is silenced here at once.
+  const beat = useEffectEvent(() => {
+    if (!onBeat()) return;
+    quiet(() => player.pause());
+    if (Platform.OS === 'android') quiet(() => player.setActiveForLockScreen(false));
+  });
+  useEffect(() => {
+    if (!active || !isLoopSound(sound)) return;
+    const subscription = player.addListener('playbackStatusUpdate', () => beat());
+    return () => subscription.remove();
   }, [active, player, sound]);
 
   // Searched node_modules/expo-audio/build/AudioModule.types.d.ts (AudioEvents) and found no headphone or Bluetooth disconnect event.
